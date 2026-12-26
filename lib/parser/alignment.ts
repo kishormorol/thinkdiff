@@ -38,14 +38,15 @@ export function alignTraces(traces: StructuredTrace[]): AlignedRow[] {
   }));
 
   for (let ti = 0; ti < traces.length; ti++) {
-    const phases = [...traces[ti].phases];
+    const phases = traces[ti].phases;
+    const available = rows.length;
     let cursor = 0;
 
     for (const phase of phases) {
       // Find the next matching row at or after cursor
       let found = false;
-      for (let ri = cursor; ri < rows.length; ri++) {
-        if (rows[ri].type === phase.type && rows[ri].phases[ti] === null) {
+      for (let ri = cursor; ri < available; ri++) {
+        if (rows[ri].type === phase.type) {
           rows[ri].phases[ti] = phase;
           cursor = ri + 1;
           found = true;
@@ -73,35 +74,15 @@ interface OrderEntry {
 
 function buildMergedOrder(phaseLists: Phase[][]): OrderEntry[] {
   const result: OrderEntry[] = [];
-  const seen = new Set<string>();
+  for (let i = 0; phaseLists.some((phases) => i < phases.length); i++) {
+    for (const phases of phaseLists) {
+      const phase = phases[i];
+      if (!phase) continue;
 
-  // Interleave: walk all lists in parallel, adding unseen types
-  const cursors = phaseLists.map(() => 0);
-  let progress = true;
-
-  while (progress) {
-    progress = false;
-    for (let li = 0; li < phaseLists.length; li++) {
-      if (cursors[li] < phaseLists[li].length) {
-        const phase = phaseLists[li][cursors[li]];
-        const key = `${phase.type}-${result.length}`;
-
-        // Allow duplicate phase types (e.g. multiple backtracks)
-        // by using a position-aware key for dedup within same pass
-        if (!seen.has(`${phase.type}-${cursors[li]}-${li}`)) {
-          // Check if this type already exists in result at this position
-          const existingIdx = result.findIndex(
-            (r, i) => r.type === phase.type && i >= result.length - phaseLists.length
-          );
-
-          if (existingIdx === -1 || phase.type === "backtrack") {
-            result.push({ type: phase.type, label: phase.label });
-          }
-          seen.add(key);
-        }
-
-        cursors[li]++;
-        progress = true;
+      // Only the last round of rows can suppress a duplicate.
+      if (phase.type === "backtrack" ||
+          !result.slice(-phaseLists.length).some((row) => row.type === phase.type)) {
+        result.push({ type: phase.type, label: phase.label });
       }
     }
   }
